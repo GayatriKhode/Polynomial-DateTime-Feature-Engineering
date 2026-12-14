@@ -1,0 +1,29 @@
+Feature_Name
+Order_ID
+Order_Date
+Quantity
+Unit_Price
+Discount
+Region
+Year
+Month
+Day
+Quarter
+Day_Of_Week
+Month_Name
+Is_Weekend
+Gross_Sales
+Discount_Amount
+Net_Sales
+Quantity_Scaled
+Unit_Price_Scaled
+Discount_Scaled
+Quantity_Scaled
+Unit_Price_Scaled
+Discount_Scaled
+Quantity_Scaled^2
+Quantity_Scaled Unit_Price_Scaled
+Quantity_Scaled Discount_Scaled
+Unit_Price_Scaled^2
+Unit_Price_Scaled Discount_Scaled
+Discount_Scaled^2
