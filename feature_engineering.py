@@ -1,74 +1,215 @@
 
 import pandas as pd
+import numpy as np
+from pathlib import Path
 from sklearn.preprocessing import StandardScaler, PolynomialFeatures
 
-# Step 1: Load dataset
-df = pd.read_csv("data/sales_data.csv")
+# Project directory
+BASE_DIR = Path(__file__).resolve().parent
 
-print("Original Dataset:")
-print(df.head())
+# Find dataset folder (Data or data)
+data_folder = BASE_DIR / "Data"
+if not data_folder.exists():
+    data_folder = BASE_DIR / "data"
 
-# Step 2: Identify numeric columns
-numeric_columns = ["Quantity", "Unit_Price", "Discount"]
+output_folder = BASE_DIR / "output"
+output_folder.mkdir(exist_ok=True)
 
-numeric_data = df[numeric_columns]
+DATA_PATH = data_folder / "sales_data.csv"
 
-# Step 3: Scale numeric columns
-scaler = StandardScaler()
 
-scaled_data = scaler.fit_transform(numeric_data)
+def load_data():
+    print("\nLoading dataset...")
 
-scaled_df = pd.DataFrame(
-    scaled_data,
-    columns=[col + "_Scaled" for col in numeric_columns]
-)
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {DATA_PATH}"
+        )
 
-# Step 4: Generate polynomial features
-poly = PolynomialFeatures(
-    degree=2,
-    include_bias=False
-)
+    df = pd.read_csv(DATA_PATH)
 
-poly_data = poly.fit_transform(scaled_df)
+    if df.empty:
+        raise ValueError("Dataset is empty.")
 
-poly_columns = poly.get_feature_names_out(
-    scaled_df.columns
-)
+    print("Dataset loaded successfully!")
+    return df
 
-poly_df = pd.DataFrame(
-    poly_data,
-    columns=poly_columns
-)
 
-# Step 5: Extract date-time features
-df["Order_Date"] = pd.to_datetime(df["Order_Date"])
+def clean_data(df):
+    print("\nCleaning dataset...")
 
-date_df = pd.DataFrame()
+    df = df.drop_duplicates().copy()
 
-date_df["Order_Year"] = df["Order_Date"].dt.year
-date_df["Order_Month"] = df["Order_Date"].dt.month
-date_df["Order_Day"] = df["Order_Date"].dt.day
-date_df["Day_Of_Week"] = df["Order_Date"].dt.dayofweek
+    required_columns = [
+        "Order_ID", "Order_Date", "Quantity",
+        "Unit_Price", "Discount", "Region"
+    ]
 
-# Step 6: Combine all features
-final_df = pd.concat(
-    [
-        df[["Order_ID", "Region"]],
-        date_df,
-        scaled_df,
-        poly_df
-    ],
-    axis=1
-)
+    missing_columns = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
 
-# Step 7: Export engineered dataset
-final_df.to_csv(
-    "output/engineered_sales_data.csv",
-    index=False
-)
+    if missing_columns:
+        raise ValueError(
+            f"Missing columns: {missing_columns}"
+        )
 
-print("\nFeature Engineering Completed!")
-print("\nFinal Dataset:")
-print(final_df.head())
+    numeric_columns = [
+        "Quantity", "Unit_Price", "Discount"
+    ]
 
-print("\nOutput saved successfully!")
+    for col in numeric_columns:
+        df[col] = pd.to_numeric(
+            df[col], errors="coerce"
+        )
+        df[col] = df[col].fillna(df[col].median())
+
+    df["Order_Date"] = pd.to_datetime(
+        df["Order_Date"], errors="coerce"
+    )
+
+    df = df.dropna(subset=["Order_Date"])
+
+    df["Region"] = df["Region"].fillna("Unknown")
+
+    print("Data cleaning completed!")
+    return df
+
+
+def create_datetime_features(df):
+    print("\nCreating date-time features...")
+
+    df["Year"] = df["Order_Date"].dt.year
+    df["Month"] = df["Order_Date"].dt.month
+    df["Day"] = df["Order_Date"].dt.day
+    df["Quarter"] = df["Order_Date"].dt.quarter
+    df["Day_Of_Week"] = df["Order_Date"].dt.dayofweek
+
+    df["Month_Name"] = df["Order_Date"].dt.month_name()
+    df["Is_Weekend"] = (
+        df["Day_Of_Week"] >= 5
+    ).astype(int)
+
+    print("Date-time features created!")
+    return df
+
+
+def create_sales_features(df):
+    print("\nCalculating sales features...")
+
+    df["Gross_Sales"] = (
+        df["Quantity"] * df["Unit_Price"]
+    )
+
+    df["Discount_Amount"] = (
+        df["Gross_Sales"] * df["Discount"]
+    )
+
+    df["Net_Sales"] = (
+        df["Gross_Sales"] - df["Discount_Amount"]
+    )
+
+    return df
+
+
+def create_polynomial_features(df):
+    print("\nGenerating polynomial features...")
+
+    numeric_columns = [
+        "Quantity", "Unit_Price", "Discount"
+    ]
+
+    scaler = StandardScaler()
+
+    scaled_array = scaler.fit_transform(
+        df[numeric_columns]
+    )
+
+    scaled_df = pd.DataFrame(
+        scaled_array,
+        columns=[
+            col + "_Scaled" for col in numeric_columns
+        ],
+        index=df.index
+    )
+
+    polynomial = PolynomialFeatures(
+        degree=2,
+        include_bias=False
+    )
+
+    poly_array = polynomial.fit_transform(
+        scaled_df
+    )
+
+    poly_names = polynomial.get_feature_names_out(
+        scaled_df.columns
+    )
+
+    poly_df = pd.DataFrame(
+        poly_array,
+        columns=poly_names,
+        index=df.index
+    )
+
+    return pd.concat([df, scaled_df, poly_df], axis=1)
+
+
+def save_results(df):
+    print("\nSaving results...")
+
+    output_file = (
+        output_folder / "engineered_sales_data.csv"
+    )
+
+    df.to_csv(output_file, index=False)
+
+    # Generate summary report
+    summary = df.describe(include="all").transpose()
+
+    summary.to_csv(
+        output_folder / "data_summary.csv"
+    )
+
+    # Save feature names
+    feature_list = pd.DataFrame({
+        "Feature_Name": df.columns
+    })
+
+    feature_list.to_csv(
+        output_folder / "feature_list.csv",
+        index=False
+    )
+
+    print("\nAll output files saved successfully!")
+    print("Output location:", output_folder)
+
+
+def main():
+    try:
+        df = load_data()
+
+        print("\nOriginal shape:", df.shape)
+
+        df = clean_data(df)
+        df = create_datetime_features(df)
+        df = create_sales_features(df)
+
+        final_df = create_polynomial_features(df)
+
+        save_results(final_df)
+
+        print("\nFinal dataset shape:", final_df.shape)
+
+        print("\nProject completed successfully!")
+
+        print("\nFinal dataset preview:")
+        print(final_df.head())
+
+    except Exception as error:
+        print("\nERROR:", error)
+
+
+if __name__ == "__main__":
+    main()
